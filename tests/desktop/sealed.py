@@ -5,7 +5,7 @@ import subprocess as sp
 from desktop import events, run, runner, state, until, watch
 
 
-def check_secrets(target, baseline):
+def check_secrets(target, popup, baseline):
     app = run(target, "return desktop.window().app")
     value = "test-only-🐢"
 
@@ -16,6 +16,8 @@ def check_secrets(target, baseline):
         return ["--secret", f"{alias}.wu", "--keys", "keys"]
 
     options = seal("demo", "Private")
+    multiple = seal("popup", "Private", run(popup, "return desktop.window().app"))
+    assert not run(popup, 'desktop.window().fillSecret("popup")', *multiple, error="one AT-SPI")["actions"]
     bad = seal("wrong", "Private", "not-the-app")
     plain = seal("ordinary", "Message")
     run(target, 'desktop.window().fillSecret("wrong")', *bad, error="another app")

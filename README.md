@@ -54,6 +54,9 @@ keep screenshots on your machine.
 
 ## Watch agents work
 
+Start the viewer before running a script. Agent cursors appear in the
+previews. Your desktop pointer stays under your control.
+
 ```sh
 wayland-use watch --allow-window ID --allow-window SECOND_ID
 ```

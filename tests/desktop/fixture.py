@@ -65,6 +65,12 @@ if toolkit == "gtk":
     window.connect("destroy", Gtk.main_quit)
     (entry if name == "person" else button).grab_focus()
     window.show_all()
+    if name == "Hints":
+        tip = Gtk.Window(type=Gtk.WindowType.POPUP, title="Details")
+        tip.set_transient_for(window)
+        tip.add(Gtk.Button(label="Decoy"))
+        tip.show_all()
+        button.connect("clicked", lambda _: window.set_title(entry.get_text()))
     Gtk.main()
 else:
     from PyQt6.QtCore import Qt

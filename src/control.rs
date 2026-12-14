@@ -254,7 +254,7 @@ impl Host {
         let w = &target.window;
         let track = self.trace.is_some() || target.preview.is_some();
         let deadline = self.deadline;
-        let mut find = |selector| self.access.find(w, Query::one(selector)?, deadline);
+        let mut find = |selector| self.access.find(w, &Query::one(selector)?, deadline);
         let mut start = None;
         let mut end = None;
         let mut readback = None;
@@ -310,17 +310,18 @@ impl Host {
                 "type"
             }
             TypeInto(text, selector) => {
-                find(selector)?.node()?.verify_focus()?;
+                let query = Query::one(selector)?;
+                self.access.find(w, &query, deadline)?.node()?.verify_focus(w, &query, deadline)?;
                 type_text(w, &text, deadline)?;
                 "type"
             }
             Secret(alias) => {
                 let secret = self.grant.secrets.get(&alias, &w.app)?;
-                let node = self.access.find(w, Query::password(&secret.field), deadline)?.node()?;
+                let node = self.access.find(w, &Query::password(&secret.field), deadline)?.node()?;
                 node.fill_password(w, &secret.field, secret.value(), deadline)?;
                 "secret"
             }
-            Controls(filter) => return Ok(self.access.find(w, Query::list(filter)?, deadline)?.list()),
+            Controls(filter) => return Ok(self.access.find(w, &Query::list(filter)?, deadline)?.list()),
             Read(selector) => return Ok(find(selector)?.node()?.read(16384)?.into()),
             Center(selector) => {
                 let frame = target.frame()?;

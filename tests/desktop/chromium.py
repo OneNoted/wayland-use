@@ -6,13 +6,24 @@ import subprocess as sp
 from threading import Thread
 import time
 
-from desktop import ROOT, state, until, windows
+from desktop import ROOT, run, state, until, windows
 
 # Chromium requires a secure context for WebAuthn. The only reachable site
 # here is localhost. No credentials, authenticator, or host profile are used.
 PAGE = b"""<!doctype html><meta charset=utf-8><title>Wayland fixture</title>
+<input aria-label="Note" id="note">
+<button onclick="edit('Note')">Edit note</button>
+<button onclick="edit('Other')">Switch field</button>
+<button onclick="document.title = 'Wayland fixture ' + document.querySelector('#note').value">Save note</button>
 <button id="start">Open chooser</button>
 <script>
+function edit(label) {
+    setTimeout(() => {
+        const field = document.querySelector("#note");
+        field.setAttribute("aria-label", label);
+        field.focus();
+    }, 75);
+}
 document.querySelector("#start").onclick = async () => {
     document.title = "Requested";
     try {
@@ -54,6 +65,22 @@ def check_browser(baseline):
             target = until(lambda: next((v for t, v in windows().items() if "Wayland fixture" in t), None),
                            seconds=8)
             assert state() == baseline
+            start = time.monotonic()
+            assert run(target, """
+                const app = desktop.window();
+                desktop.waitFor(() => app.controls("Edit note").items.length);
+                app.click("Edit note").type("blue sky", "Note");
+                desktop.waitFor(() => app.read("Note") === "blue sky");
+                app.click("Save note");
+                return desktop.waitFor(() => app.title.includes("Wayland fixture blue sky"));
+            """, "--text-only")
+            assert state() == baseline
+            print(f"PASS  Chromium named form with delayed focus in {round((time.monotonic() - start) * 1000)} ms")
+            refused = run(target, 'desktop.window().click("Switch field").type("wrong", "Note")',
+                          error="focused editable")
+            assert refused["actions"] == 1
+            assert run(target, 'return desktop.window().read("Other")') == "blue sky"
+            print("PASS  no typing into a field renamed during focus transfer")
             command = ["wayland-use", "mcp", "--allow-window", target, "--script", ROOT / "chromium-dialog.js"]
             with sp.Popen(command, stdin=sp.PIPE, stdout=sp.PIPE, text=True) as proc:
                 def request(i, method, params):

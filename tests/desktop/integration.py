@@ -21,11 +21,27 @@ typed = (LIB / "typescript/lib/tsc").exists()
 apps = {"Alpha": "gtk", "Beta": "qt", "Examples": "gtk", "Vault": "gtk"}
 if typed:
     apps["Typed"] = "gtk"
+apps["Hints"] = "gtk"
 ids, baseline = launch(apps)
 a, b = ids["Alpha"], ids["Beta"]
 check_bystander(a)
 
-check_secrets(ids["Vault"], baseline)
+hints = ids["Hints"]
+assert run(hints, """
+    const w = desktop.window();
+    if (w.controls("Decoy").items.length) throw Error("Searched the popup");
+    w.fill("Message", "Renamed").click("Store");
+    desktop.waitFor(() => w.title === "Renamed");
+    const text = w.read("Message");
+    w.fill("Message", "Details").click("Store");
+    desktop.waitFor(() => w.title === "Details");
+    return text;
+""") == "Renamed"
+assert run(hints, 'desktop.window().fill("Message", "wrong")', error="Ambiguous AT-SPI")["actions"] == 0
+assert events("Hints", "text")[-1][1] == "Details"
+print("PASS  named controls survive a popup and title change, duplicate titles stop input")
+
+check_secrets(ids["Vault"], hints, baseline)
 assert [row["id"] for row in run(a, "return desktop.windows()")] == [a]
 run(a, f'desktop.window("{b}")', error="outside the grant")
 run(ids["person"], "desktop.window().press('Enter')", error="focus")
@@ -201,7 +217,7 @@ electron = Path("/usr/lib/electron43/electron")
 if electron.is_file():
     command = (f"exec {electron} --ozone-platform=wayland --disable-gpu --disable-dev-shm-usage "
                f"--force-renderer-accessibility {ROOT / 'electron.js'} > /tmp/electron.log 2>&1")
-    dispatcher = f'hl.dsp.exec_cmd("{command}", {{ workspace = "96 silent", no_initial_focus = true }})'
+    dispatcher = f'hl.dsp.exec_cmd("{command}", {{ workspace = "98 silent", no_initial_focus = true }})'
     sp.run(["hyprctl", "dispatch", dispatcher], check=True)
     target = until(lambda: windows().get("ElectronFixture"), seconds=8)
     time.sleep(.45)

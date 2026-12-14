@@ -18,6 +18,7 @@ For clients that read `mcpServers`, use this configuration.
 Call the `run` tool with `{"code":"return desktop.window().controls({limit:8})"}`.
 For multiple grants, use `desktop.windows()` and `desktop.window(id)`.
 Start a separate server for each agent that needs different grants.
+A second writer to the same process gets a busy error.
 
 The server supports [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning)
 and clients that use `initialize` from 2024-11-05 through 2025-11-25.
@@ -55,11 +56,14 @@ and a script file, or use MCP's `input`. Hosts may retain calls and replies.
 
 ## Controls and pixels
 
-Use one mapped window and one AT-SPI top level per process. Start with a
-unique name. If names repeat, use the role from `app.controls()` or a
-zero-based `nth`. Roles vary by app. Use `contains` for a case-insensitive
-match. `controls()` returns up to 40 matches by default. Set `limit` from
-1 to 100. A lookup visits at most 1,024 nodes and skips password controls.
+Use one mapped window per process. If a popup adds an AT-SPI tree, exactly
+one tree must match the current window title.
+
+Start with a unique name. Use `app.controls({contains: "note"})` to find
+names and roles, ignoring case. The default limit is 40 matches (1 to 100).
+Search skips password fields and visits up to 1,024 nodes. If `more` is true,
+the list is incomplete. Use `{role: "entry", name: "Note", nth: 0}` only when
+you want the first match, even if there are others.
 
 ```js
 const app = desktop.window();
@@ -67,13 +71,15 @@ app.fill("Message", "Hello");
 return app.read("Message");
 ```
 
-`fill` replaces up to 64 KiB of text and checks the result. Use `type` for
-up to 256 printable keys on the current layout and `press` for chords or
-named keys. In Vim, `app.press("Escape").type("gg")` jumps to the first line.
+`fill` replaces up to 64 KiB in one direct edit and checks the result.
+For an empty field that only accepts keys, use
+`app.click("Note").type("Hello", "Note")`. With a target, `type` waits up to
+250 ms for the field to get focus and checks the selector again. Verify the
+result with `desktop.waitFor(() => app.read("Note") === "Hello")`.
 
-`app.type("Hello", "Message")` requires focus on that editable field. Some
-background apps report no focus. A competing writer gets a busy error.
-Check what the app received after an error or cancellation.
+`type` sends up to 256 printable keys on the current layout. Use `press` for
+chords and named keys. In Vim, `app.press("Escape").type("gg")` jumps to
+the first line. Check what the app received after an error or cancellation.
 
 [Capture](../examples/pixels.js) keeps the latest frame per window. Call
 `capture()` or `screenshot()` in the same script before a coordinate click,
@@ -101,8 +107,8 @@ wayland-use mcp --allow-window ID --secret demo.wu --keys "$HOME/.wayland-use-ke
 
 Enter the value at the hidden prompt. Use the exact app class and accessible
 password field name. `desktop.window().fillSecret("demo")` fills that field
-without returning the value. Grant one window. Capture and recording are
-disabled while that program holds it.
+without returning the value. Grant one window with a single AT-SPI tree.
+Capture and recording are disabled while that program holds it.
 
 Store the files separately. The key file holds a fresh 256-bit key and a
 random mask for the padded XChaCha20-Poly1305 ciphertext. Either file alone

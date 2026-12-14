@@ -159,6 +159,13 @@ impl Window {
         json!({"id":self.id,"app":self.app,"title":self.title})
     }
 
+    pub fn current(&self) -> Result<Self> {
+        clients()?
+            .into_iter()
+            .find(|w| w.id == self.id && w.pid == self.pid && w.address == self.address && w.app == self.app)
+            .context("Granted window changed")
+    }
+
     pub fn send(&self, input: Input) -> Result<Geometry> {
         let request =
             Request { id: u64::from_str_radix(&self.id, 16)?, address: self.address, pid: self.pid, input };

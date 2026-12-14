@@ -44,7 +44,8 @@ impl Query {
         }
         let invalid = "Unknown or invalid selector field";
         ensure!(value.as_object().is_some_and(|o| o.values().all(|v| !v.is_null())), invalid);
-        let q: Self = serde_json::from_value(value).context(invalid)?;
+        let mut q: Self = serde_json::from_value(value).context(invalid)?;
+        q.contains = q.contains.map(|s| s.to_lowercase());
         ensure!(
             q.focused != Some(false)
                 && q.contains.as_ref().is_none_or(|s| !s.is_empty() && !s.contains('\0')),
@@ -76,7 +77,7 @@ impl Query {
     }
 
     fn matches(&self, node: &Node, role: u32) -> Result<Option<(String, String)>> {
-        if self.focused.is_some() && !node.state(FOCUSED)? {
+        if self.focused.is_some() && node.states()? & FOCUSED == 0 {
             return Ok(None);
         }
         let queried = self.role.as_ref().map(|_| node.role_name(role)).transpose()?;
@@ -135,7 +136,8 @@ pub struct Access {
 }
 
 impl Access {
-    fn root(&mut self, pid: i32) -> Result<Node> {
+    fn root(&mut self, w: &Window, q: &Query, deadline: Instant) -> Result<Node> {
+        let pid = w.pid;
         let (app, fresh) = match self.apps.entry(pid) {
             Entry::Occupied(app) => (app.into_mut(), false),
             Entry::Vacant(slot) => {
@@ -148,22 +150,42 @@ impl Access {
             }
         };
         let mut tops = app.children()?;
-        ensure!(tops.len() == 1, "Expected one AT-SPI top-level for the target process");
-        let root = tops.pop().unwrap();
+        let root = match tops.len() {
+            0 => bail!("No AT-SPI window. Capture the window instead"),
+            1 => tops.pop().unwrap(),
+            _ => {
+                // A single mapped window can have separate accessibility trees for popups.
+                ensure!(!q.password, "Secret entry requires one AT-SPI window");
+                ensure!(tops.len() <= MAX_NODES, "Too many AT-SPI windows");
+                let title = w.current()?.title;
+                ensure!(!title.trim().is_empty(), "Cannot distinguish untitled AT-SPI windows");
+                let mut selected = None;
+                for top in tops {
+                    ensure!(Instant::now() < deadline, "Program timed out");
+                    if top.name()? == title {
+                        ensure!(
+                            selected.is_none(),
+                            "Ambiguous AT-SPI window title. Capture the window instead"
+                        );
+                        selected = Some(top);
+                    }
+                }
+                selected.context("No AT-SPI window matches the title. Capture the window instead")?
+            }
+        };
         if fresh {
             root.request_tree()
         }
         Ok(root)
     }
 
-    pub fn find(&mut self, w: &Window, mut q: Query, deadline: Instant) -> Result<Found> {
-        q.contains = q.contains.map(|s| s.to_lowercase());
+    pub fn find(&mut self, w: &Window, q: &Query, deadline: Instant) -> Result<Found> {
         // A renderer can replace the tree mid-walk. Repeat only the lookup.
         let mut delays = [4, 16].into_iter();
         loop {
             ensure!(Instant::now() < deadline, "Program timed out");
             let area = w.send(Input::Semantic { acting: false })?;
-            match search(self.root(w.pid)?, &q, area, deadline) {
+            match search(self.root(w, q, deadline)?, q, area, deadline) {
                 Err(e)
                     if e.is::<StaleControl>()
                         && let Some(ms) = delays.next() =>
@@ -235,12 +257,21 @@ fn guard(w: &Window, deadline: Instant) -> Result<()> {
 }
 
 impl Node {
-    pub fn verify_focus(&self) -> Result<()> {
+    pub fn verify_focus(&self, w: &Window, q: &Query, deadline: Instant) -> Result<()> {
+        // Activation can return before the app moves focus. Only poll the selected node.
+        let end = deadline.min(Instant::now() + Duration::from_millis(250));
+        let required = EDITABLE | FOCUSED;
+        let mut states = self.states()?;
+        while states & required == EDITABLE && Instant::now() < end {
+            thread::sleep(Duration::from_millis(8).min(end.saturating_duration_since(Instant::now())));
+            states = self.states()?;
+        }
+        let role = self.role()?;
         ensure!(
-            self.state(FOCUSED)? && self.state(EDITABLE)? && self.role()? != PASSWORD,
-            "Target is not the focused editable control. No text was typed. Use fill(control, text) to replace a field."
+            states & required == required && role != PASSWORD && q.matches(self, role)?.is_some(),
+            "Target is not the focused editable control. No text was typed."
         );
-        Ok(())
+        guard(w, deadline)
     }
 
     pub fn fill(&self, w: &Window, text: &str, deadline: Instant) -> Result<()> {
@@ -252,17 +283,12 @@ impl Node {
         self.set(text.to_str()?, || {
             ensure!(
                 self.role()? == PASSWORD
-                    && self.state(EDITABLE)?
+                    && self.states()? & EDITABLE != 0
                     && self.pid()? == w.pid
                     && self.name()? == field,
                 "Expected a password field"
             );
-            ensure!(
-                wayland_use::clients()?
-                    .iter()
-                    .any(|current| current.id == w.id && current.app == w.app && current.pid == w.pid),
-                "Secret window changed"
-            );
+            w.current()?;
             guard(w, deadline)
         })
     }
@@ -275,7 +301,7 @@ impl Node {
         if self.role()? == BUTTON {
             let end = deadline.min(Instant::now() + Duration::from_secs(1));
             loop {
-                if !self.state(PRESSED).unwrap_or(false) {
+                if self.states().unwrap_or_default() & PRESSED == 0 {
                     break;
                 }
                 ensure!(Instant::now() < end, "Button still pressed. Check the target");

@@ -20,11 +20,11 @@ interface AppWindow extends WindowInfo {
   controls(filter?: string | (Filter & {limit?: number})): {items: Control[]; more: boolean}; // limit 1–100
   focused(): Control | null;
   read(control: Selector): string;
-  fill(control: Selector, text: string): this;
+  fill(control: Selector, text: string): this; // Direct edit, up to 64 KiB
   fillSecret(name: string): this; // Granted password field
   click(control: Selector): this;
   press(chord: string): this; // Escape, Enter, Left, Ctrl+S
-  type(text: string, target?: Selector): this; // 1–256 printable keys. Checks target focus.
+  type(text: string, target?: Selector): this; // 1–256 printable keys. click(field).type(text, field) waits for focus.
   capture(): Frame; // Local, replaces prior frame
   screenshot(rect?: Rect | null, maxWidth?: number): ImageInfo;
   center(control: Selector): Point;

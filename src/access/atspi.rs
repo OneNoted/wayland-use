@@ -10,9 +10,9 @@ const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const ACTION: &str = "org.a11y.atspi.Action";
 pub const PASSWORD: u32 = 40;
 pub const BUTTON: u32 = 43;
-pub const EDITABLE: u32 = 7;
-pub const FOCUSED: u32 = 12;
-pub const PRESSED: u32 = 20;
+pub const EDITABLE: u32 = 1 << 7;
+pub const FOCUSED: u32 = 1 << 12;
+pub const PRESSED: u32 = 1 << 20;
 
 type Shared = Rc<RefCell<Bus>>;
 
@@ -130,13 +130,13 @@ impl Node {
         .into())
     }
 
-    pub fn state(&self, flag: u32) -> Result<bool> {
+    pub fn states(&self) -> Result<u32> {
         self.call(ACCESSIBLE, "GetState", Args::Empty, |value| {
             let Item::Array(values) = value else { bail!("Missing states") };
             let Some(Item::UInt32(word)) = values.items_iter().try_next()? else {
                 bail!("Missing state flags")
             };
-            Ok(word & (1 << flag) != 0)
+            Ok(word)
         })
     }
 
@@ -186,7 +186,7 @@ impl Node {
         if matches!(role, 79 | 11)
             && n <= 128
             && s.chars().all(|c| c == '\u{fffc}')
-            && self.state(EDITABLE)?
+            && self.states()? & EDITABLE != 0
         {
             let children = self.children()?;
             if children.len() != n as usize {
@@ -194,7 +194,7 @@ impl Node {
             }
             let mut plain = String::new();
             for (i, child) in children.into_iter().enumerate() {
-                if child.role()? != 73 || !child.state(EDITABLE)? {
+                if child.role()? != 73 || child.states()? & EDITABLE == 0 {
                     return Ok(s);
                 }
                 let line = child.read(limit)?;
@@ -213,7 +213,10 @@ impl Node {
 
     pub(super) fn set(&self, text: &str, guard: impl FnOnce() -> Result<()>) -> Result<()> {
         let edit = "org.a11y.atspi.EditableText";
-        ensure!(self.supports(edit)?, "Control cannot be edited");
+        if !self.supports(edit)? {
+            ensure!(self.role()? != PASSWORD && self.states()? & EDITABLE != 0, "Control cannot be edited");
+            bail!("No direct edit. For an empty text field use click(field).type(text, field)")
+        }
         guard()?;
         self.call(edit, "SetTextContents", Args::Text(text), |v| {
             ensure!(matches!(v, Item::Bool(true)), "AT-SPI edit failed. Check the target");
