@@ -31,12 +31,12 @@ assert run(hints, """
     const w = desktop.window();
     if (w.controls("Decoy").items.length) throw Error("Searched the popup");
     w.fill("Message", "Renamed").click("Store");
-    desktop.waitFor(() => w.title === "Renamed");
     const text = w.read("Message");
-    w.fill("Message", "Details").click("Store");
+    w.fill("Message", "Details");
     desktop.waitFor(() => w.title === "Details");
     return text;
 """) == "Renamed"
+assert [e[2] for e in events("Hints", "store")] == ["Renamed"]
 assert run(hints, 'desktop.window().fill("Message", "wrong")', error="Ambiguous AT-SPI")["actions"] == 0
 assert events("Hints", "text")[-1][1] == "Details"
 print("PASS  named controls survive a popup and title change, duplicate titles stop input")

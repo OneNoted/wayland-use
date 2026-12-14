@@ -137,55 +137,30 @@ pub struct Access {
 
 impl Access {
     fn root(&mut self, w: &Window, q: &Query, deadline: Instant) -> Result<Node> {
-        let pid = w.pid;
-        let (app, fresh) = match self.apps.entry(pid) {
-            Entry::Occupied(app) => (app.into_mut(), false),
+        match self.apps.entry(w.pid) {
+            Entry::Occupied(app) => app.get().root_for(w, q, deadline),
             Entry::Vacant(slot) => {
                 if self.bus.is_none() {
                     let channel =
                         bus::Bus::accessibility().context("AT-SPI unavailable on the session bus")?;
                     self.bus = Some(Rc::new(RefCell::new(channel)));
                 }
-                (slot.insert(Node::application(self.bus.as_ref().unwrap(), pid)?), true)
+                let app = Node::application(self.bus.as_ref().unwrap(), w.pid)?;
+                let root = app.root_for(w, q, deadline)?;
+                root.request_tree();
+                slot.insert(app);
+                Ok(root)
             }
-        };
-        let mut tops = app.children()?;
-        let root = match tops.len() {
-            0 => bail!("No AT-SPI window. Capture the window instead"),
-            1 => tops.pop().unwrap(),
-            _ => {
-                // A single mapped window can have separate accessibility trees for popups.
-                ensure!(!q.password, "Secret entry requires one AT-SPI window");
-                ensure!(tops.len() <= MAX_NODES, "Too many AT-SPI windows");
-                let title = w.current()?.title;
-                ensure!(!title.trim().is_empty(), "Cannot distinguish untitled AT-SPI windows");
-                let mut selected = None;
-                for top in tops {
-                    ensure!(Instant::now() < deadline, "Program timed out");
-                    if top.name()? == title {
-                        ensure!(
-                            selected.is_none(),
-                            "Ambiguous AT-SPI window title. Capture the window instead"
-                        );
-                        selected = Some(top);
-                    }
-                }
-                selected.context("No AT-SPI window matches the title. Capture the window instead")?
-            }
-        };
-        if fresh {
-            root.request_tree()
         }
-        Ok(root)
     }
 
     pub fn find(&mut self, w: &Window, q: &Query, deadline: Instant) -> Result<Found> {
-        // A renderer can replace the tree mid-walk. Repeat only the lookup.
-        let mut delays = [4, 16].into_iter();
+        // Titles and controls can update before the compositor. Retry only the lookup.
+        let mut delays = [4, 16, 64, 128].into_iter();
         loop {
             ensure!(Instant::now() < deadline, "Program timed out");
             let area = w.send(Input::Semantic { acting: false })?;
-            match search(self.root(w, q, deadline)?, q, area, deadline) {
+            match self.root(w, q, deadline).and_then(|root| search(root, q, area, deadline)) {
                 Err(e)
                     if e.is::<StaleControl>()
                         && let Some(ms) = delays.next() =>
@@ -257,6 +232,27 @@ fn guard(w: &Window, deadline: Instant) -> Result<()> {
 }
 
 impl Node {
+    fn root_for(&self, w: &Window, q: &Query, deadline: Instant) -> Result<Node> {
+        let mut tops = self.children()?;
+        if tops.len() <= 1 {
+            return tops.pop().context(StaleControl("No AT-SPI window. Capture the window instead"));
+        }
+        // A popup can have its own tree even with one mapped window.
+        ensure!(!q.password, "Secret entry requires one AT-SPI window");
+        ensure!(tops.len() <= MAX_NODES, "Too many AT-SPI windows");
+        let title = w.current()?.title;
+        ensure!(!title.trim().is_empty(), "Cannot distinguish untitled AT-SPI windows");
+        let mut selected = None;
+        for top in tops {
+            ensure!(Instant::now() < deadline, "Program timed out");
+            if top.name()? == title {
+                ensure!(selected.is_none(), "Ambiguous AT-SPI window title. Capture the window instead");
+                selected = Some(top);
+            }
+        }
+        selected.context(StaleControl("No AT-SPI window matches the title. Capture the window instead"))
+    }
+
     pub fn verify_focus(&self, w: &Window, q: &Query, deadline: Instant) -> Result<()> {
         // Activation can return before the app moves focus. Only poll the selected node.
         let end = deadline.min(Instant::now() + Duration::from_millis(250));

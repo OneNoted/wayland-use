@@ -14,7 +14,8 @@ PAGE = b"""<!doctype html><meta charset=utf-8><title>Wayland fixture</title>
 <input aria-label="Note" id="note">
 <button onclick="edit('Note')">Edit note</button>
 <button onclick="edit('Other')">Switch field</button>
-<button onclick="document.title = 'Wayland fixture ' + document.querySelector('#note').value">Save note</button>
+<button style="position:absolute;top:150vh"
+        onclick="document.title = 'Wayland fixture ' + document.querySelector('#note').value">Save note</button>
 <button id="start">Open chooser</button>
 <script>
 function edit(label) {
@@ -73,7 +74,9 @@ def check_browser(baseline):
                 desktop.waitFor(() => app.read("Note") === "blue sky");
                 app.click("Save note");
                 return desktop.waitFor(() => app.title.includes("Wayland fixture blue sky"));
-            """, "--text-only")
+            """, "--text-only", "--trace", "form.jsonl")
+            edit, field, save = map(json.loads, Path("form.jsonl").read_text().splitlines())
+            assert field["start"] != edit["start"] and "start" not in save
             assert state() == baseline
             print(f"PASS  Chromium named form with delayed focus in {round((time.monotonic() - start) * 1000)} ms")
             refused = run(target, 'desktop.window().click("Switch field").type("wrong", "Note")',

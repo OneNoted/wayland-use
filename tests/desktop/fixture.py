@@ -70,7 +70,14 @@ if toolkit == "gtk":
         tip.set_transient_for(window)
         tip.add(Gtk.Button(label="Decoy"))
         tip.show_all()
-        button.connect("clicked", lambda _: window.set_title(entry.get_text()))
+
+        def rename(field):
+            title = field.get_text()
+            if title:
+                window.get_accessible().set_name(title)
+                GLib.timeout_add(75, window.set_title, title)
+
+        entry.connect("changed", rename)
     Gtk.main()
 else:
     from PyQt6.QtCore import Qt

@@ -17,11 +17,11 @@ pub const PRESSED: u32 = 1 << 20;
 type Shared = Rc<RefCell<Bus>>;
 
 #[derive(Debug)]
-pub struct StaleControl;
+pub struct StaleControl(pub &'static str);
 
 impl std::fmt::Display for StaleControl {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        f.write_str("The control disappeared during lookup")
+        f.write_str(self.0)
     }
 }
 
@@ -104,7 +104,7 @@ impl Node {
     }
     pub fn role(&self) -> Result<u32> {
         self.call(ACCESSIBLE, "GetRole", Args::Empty, |v| match v {
-            Item::UInt32(0) => bail!(StaleControl),
+            Item::UInt32(0) => bail!(StaleControl("The control disappeared during lookup")),
             Item::UInt32(n) => Ok(n),
             _ => bail!("Missing AT-SPI role"),
         })

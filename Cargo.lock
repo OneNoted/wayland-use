@@ -822,7 +822,7 @@ dependencies = [
 
 [[package]]
 name = "wayland-use"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "base64",
@@ -849,7 +849,7 @@ dependencies = [
 
 [[package]]
 name = "wayland-use-hyprland"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "libc",
  "rustix",

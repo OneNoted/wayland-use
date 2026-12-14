@@ -47,7 +47,7 @@ impl Track {
         }
     }
 
-    pub fn receive(&mut self, mut event: Event, now: f64) {
+    pub fn receive(&mut self, event: Event, now: f64) {
         if event.id != self.window.id
             || event.name.len() > 24
             || !event.name.bytes().all(|c| (32..127).contains(&c))
@@ -63,11 +63,12 @@ impl Track {
             };
             self.to = end.map(unit);
             self.moved = now;
+        } else {
+            self.moved = -10.;
         }
         if event.n <= self.event.as_ref().map_or(0, |e| e.n) {
             self.ticks.clear();
         }
-        event.start = event.start.or_else(|| self.event.as_ref().and_then(|e| e.start));
         self.event = Some(event);
         self.last = now;
         self.ticks.push_back(now);

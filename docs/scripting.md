@@ -57,7 +57,8 @@ and a script file, or use MCP's `input`. Hosts may retain calls and replies.
 ## Controls and pixels
 
 Use one mapped window per process. If a popup adds an AT-SPI tree, exactly
-one tree must match the current window title.
+one tree must match the current window title. Wayland Use retries a lookup
+briefly while titles change. It never repeats the action.
 
 Start with a unique name. Use `app.controls({contains: "note"})` to find
 names and roles, ignoring case. The default limit is 40 matches (1 to 100).
@@ -96,7 +97,9 @@ With `--text-only`, read labels, sample pixels or compare frames locally.
 Otherwise [attach a crop](../examples/changes.js) to keep replies small.
 The CLI writes private files under `--images DIR` or
 the session directory. `watch --record clip.mp4` records every granted
-window throughout the clip. Traces omit keys and text. Treat output as private.
+window throughout the clip. If a control has no visible position, the
+viewer shows the action without a cursor. Traces omit keys and text.
+Treat output as private.
 
 ## Secrets
 

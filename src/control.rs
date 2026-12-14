@@ -303,15 +303,19 @@ impl Host {
             }
             Press(chord) => {
                 w.send(key(&chord)?)?;
+                start = target.last;
                 "press"
             }
             Type(text) => {
                 type_text(w, &text, deadline)?;
+                start = target.last;
                 "type"
             }
             TypeInto(text, selector) => {
                 let query = Query::one(selector)?;
-                self.access.find(w, &query, deadline)?.node()?.verify_focus(w, &query, deadline)?;
+                let node;
+                (node, start) = self.access.find(w, &query, deadline)?.target(track)?;
+                node.verify_focus(w, &query, deadline)?;
                 type_text(w, &text, deadline)?;
                 "type"
             }
@@ -355,7 +359,7 @@ impl Host {
                 op: op.into(),
                 n: self.actions,
                 us: now.tv_sec * 1_000_000 + now.tv_nsec / 1000,
-                start: start.or(target.last),
+                start,
                 end,
             };
             target.last = end.or(event.start);
