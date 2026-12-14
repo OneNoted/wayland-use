@@ -19,6 +19,11 @@ Add `--typescript` to install the optional compiler. It needs curl,
 bubblewrap and unprivileged user namespaces. Use `./install --core` for
 just the runner and MCP server.
 
+If bubblewrap reports `Failed RTM_NEWADDR` on Ubuntu 24.04, check the
+[AppArmor rules for user namespaces](https://documentation.ubuntu.com/release-notes/24.04/#unprivileged-user-namespace-restrictions).
+The CI runner uses the `bwrap-userns-restrict` profile from Ubuntu's
+`apparmor-profiles` package. The installer leaves system policy alone.
+
 Install the AT-SPI bus for controls, libevdev for key names, Cairo for
 the viewer and FFmpeg with libx264 for recording. To record 15 seconds,
 run `wayland-use watch --allow-window ID --record clip.mp4 --seconds 15`.
