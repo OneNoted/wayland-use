@@ -1,0 +1,45 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-fixture'; style-src 'nonce-fixture'">
+<title>ElectronFixture</title>
+<style nonce="fixture">
+  button, input, div { position: absolute; left: 60px; height: 50px; width: 300px; font-size: 18px }
+  input { top: 60px }
+  button { top: 140px }
+  div { top: 240px; background: #279090; height: 220px }
+  #animate, #draft { left: 390px; width: 240px }
+  #draft { top: 60px; height: 50px; background: #ddd }
+  #query { top: 240px; left: 390px; width: 240px }
+</style>
+<input aria-label="Message" id="field">
+<input id="query" role="combobox" aria-label="Query" aria-expanded="false">
+<button id="store">Store</button>
+<button id="animate">Animate</button>
+<div id="draft" role="textbox" aria-label="Draft" contenteditable="true"><p><br></p></div>
+<div></div>
+<script nonce="fixture">
+  const record = (...event) => console.log("fixture " + JSON.stringify(event));
+  let count = 0;
+  document.querySelector("#store").onclick = () => record("store", ++count, document.querySelector("#field").value);
+  const draft = document.querySelector("#draft");
+  const query = document.querySelector("#query");
+  query.oninput = () => {
+    query.setAttribute("aria-label", "Search " + query.value);
+    record("search", query.value);
+  };
+  draft.oninput = () => record("draft", draft.textContent);
+  const animate = document.querySelector("#animate");
+  animate.onclick = () => {
+    let frames = 0;
+    function tick() {
+      animate.style.opacity = 0.3 + (++frames / 10);
+      if (frames < 6) requestAnimationFrame(tick);
+      else record("painted", frames);
+    }
+    requestAnimationFrame(tick);
+  };
+  for (const type of ["wheel", "pointerdown", "pointerup"]) {
+    document.addEventListener(type, event => record(type, Math.floor(event.clientX), Math.floor(event.clientY)));
+  }
+  record("ready");
+</script>

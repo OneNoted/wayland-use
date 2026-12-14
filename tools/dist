@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+set -euo pipefail
+shopt -s globstar nullglob
+cd "$(dirname "$0")/.."
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
+name=wayland-use-$version
+out=$PWD/build/dist
+mkdir -p "$out"
+temp=$(mktemp -d "$out/.stage.XXXXXX")
+trap 'rm -rf -- "$temp"' EXIT
+tree=$temp/$name
+mkdir "$tree"
+
+cp --parents .github/workflows/ci.yml .gitignore Cargo.toml Cargo.lock LICENSE NOTICES README.md Makefile install hyprpm.toml rustfmt.toml rust-toolchain.toml \
+    src/**/*.rs src/api.js src/wayland-use.d.ts hyprland/{Cargo.toml,abi.cpp,src/*.rs} \
+    examples/**/*.{js,ts,py} docs/*.{md,webp,mp4} tools/{arch-deps,typescript,dist,plugin,about.toml,licenses.hbs} \
+    tests/release tests/test_*.py tests/seat/{Cargo.toml,src/**/*.rs} tests/desktop/{*.lua,*.py,*.js,*.html,isolated,run,session} "$tree"
+
+pack() {
+    tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode='u+rwX,go+rX,go-w' \
+        -C "$temp" -czf "$temp/$name-$1.tar.gz" "$name"
+}
+pack source
+
+binary() {
+    local target=$1 archive=$2
+    local bin=${CARGO_TARGET_DIR:-target}/${target%%.*}/release
+    PKG_CONFIG_ALLOW_CROSS=1 cargo zigbuild --target "$target" --release --locked \
+        --features viewer -p wayland-use -p wayland-use-hyprland
+    for cmd in wayland-use wayland-use-watch; do
+        if [[ $target == *musl ]]; then
+            readelf --wide -l "$bin/$cmd" | grep -F '/lib/ld-musl-x86_64.so.1' >/dev/null
+        else
+            local max
+            max=$(readelf --version-info "$bin/$cmd" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)
+            [[ $max == GLIBC_2.28 ]] || { echo "Unexpected glibc requirement $max" >&2; exit 1; }
+        fi
+        install -m755 "$bin/$cmd" "$tree/prebuilt/$cmd"
+    done
+    ld -r --gc-sections -u wu_listen -u wu_close -u wu_run -u wu_tick -u wu_reset -o "$temp/plugin.o" "$bin/libwayland_use_hyprland.a"
+    strip --strip-debug "$temp/plugin.o"
+    ar rcsD "$tree/prebuilt/libwayland_use_hyprland.a" "$temp/plugin.o"
+    if grep -Falq "$HOME/" "$tree"/prebuilt/*; then echo 'Found a local home path' >&2; exit 1; fi
+    pack "$archive"
+}
+
+if [[ $1 == all ]]; then
+    rm -f "$tree"/docs/*.mp4
+    mkdir -p build/cairo "$tree/prebuilt"
+    ln -sfn "$(pkg-config --variable=libdir cairo)/libcairo.so" build/cairo/libcairo.so
+    rustflags="-Lnative=build/cairo --remap-path-prefix=$HOME=/home/build --remap-path-prefix=$PWD=/src"
+    cflags="-ffile-prefix-map=$HOME=/home/build -ffile-prefix-map=$PWD=/src"
+    export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="$rustflags"
+    export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-C target-feature=-crt-static -C link-arg=-dynamic $rustflags"
+    export CFLAGS_x86_64_unknown_linux_gnu="$cflags" CFLAGS_x86_64_unknown_linux_musl="$cflags"
+    cargo fetch --locked
+    cargo about generate --locked --offline --all-features -c tools/about.toml tools/licenses.hbs -o "$temp/rust.txt"
+    grep -q 'Fabrice Bellard' "$temp/rust.txt"
+    printf '\n' >> "$tree/NOTICES"
+    cat "$temp/rust.txt" >> "$tree/NOTICES"
+    cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$tree/prebuilt/"
+    binary x86_64-unknown-linux-gnu.2.28 linux-x86_64
+    binary x86_64-unknown-linux-musl linux-x86_64-musl
+fi
+cd "$temp"
+sha256sum ./*.tar.gz > SHA256SUMS
+mv ./*.tar.gz SHA256SUMS "$out/"
+cd "$out"
+sha256sum -c SHA256SUMS

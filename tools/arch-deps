@@ -1,0 +1,19 @@
+#!/bin/bash
+# Extract the exact package(s) named by this machine's Arch sync databases.
+# No sudo, system installs or changes to the pacman database.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p build/packages build/deps
+packages=$(pacman -Sp --print-format '%n %h %l' "$@")
+while read -r name digest url; do
+    [[ "$digest" =~ ^[[:xdigit:]]{64}$ ]] || { echo "Missing SHA-256 for $name" >&2; exit 1; }
+    archive="build/packages/$digest.pkg"
+    if [[ ! -e $archive ]]; then
+        echo "Fetching $name"
+        curl -fsSL --proto '=https,file' --proto-redir '=https' "$url" -o "$archive.part"
+        echo "$digest  $archive.part" | sha256sum --check
+        mv "$archive.part" "$archive"
+    fi
+    echo "$digest  $archive" | sha256sum --check --quiet
+    bsdtar -xf "$archive" -C build/deps --strip-components 1 usr
+done <<< "$packages"

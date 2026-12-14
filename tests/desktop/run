@@ -1,0 +1,14 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+case "$1" in
+    integration|measure|duet) ;;
+    *) echo "Choose integration, measure or duet." >&2; exit 2 ;;
+esac
+export TEST_DEPS="$PWD/build/deps"
+export TEST_OUTPUT="$PWD/build/demo"
+mkdir -p "$TEST_DEPS"
+if ! command -v labwc >/dev/null && [[ ! -x "$TEST_DEPS/bin/labwc" ]]; then
+    tools/arch-deps labwc
+fi
+exec tests/desktop/isolated python3 "/src/tests/desktop/$1.py"

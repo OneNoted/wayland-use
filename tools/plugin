@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+check() {
+    [[ $(uname -sm) == 'Linux x86_64' ]] || { echo "Hyprland hooks require Linux x86_64" >&2; return 1; }
+    for tool in "$cxx" "$pc" nm readelf; do
+        command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; return 1; }
+    done
+    "$pc" --print-errors --exists 'hyprland >= 0.57.1' wayland-server xkbcommon
+}
+
+cxx=${CXX:-c++}
+pc=${PKG_CONFIG:-pkg-config}
+check
+if [[ $1 == --check ]]; then exit 0; fi
+
+base=$(cd "$(dirname "$0")/.." && pwd)
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$base/Cargo.toml")
+lib=$1
+out=$2
+mkdir -p "$(dirname "$out")"
+temp=$(mktemp -d "$out.XXXXXX")
+trap 'rm -rf -- "$temp"' EXIT
+read -ra cflags <<< "$("$pc" --cflags hyprland wayland-server xkbcommon)"
+read -ra libs <<< "$("$pc" --libs wayland-server xkbcommon)"
+read -ra flags <<< "${CXXFLAGS:--O2}"
+read -ra ldflags <<< "${LDFLAGS:-}"
+
+"$cxx" "${flags[@]}" "${cflags[@]}" -std=c++23 -Wall -Wextra -fPIC -fvisibility=default \
+    -DWU_VERSION="\"$version\"" -shared "$base/hyprland/abi.cpp" "$lib" "${libs[@]}" -ldl -lpthread "${ldflags[@]}" \
+    -Wl,--exclude-libs,ALL,--gc-sections -s -o "$temp/plugin.so"
+nm -D "$temp/plugin.so" > "$temp/exports"
+for symbol in pluginAPIVersion pluginInit pluginExit; do
+    grep -q " $symbol$" "$temp/exports" || { echo "Missing Hyprland symbol $symbol" >&2; exit 1; }
+done
+readelf --wide -r "$temp/plugin.so" > "$temp/relocs"
+for symbol in g_pCompositor g_pSeatManager g_pInputManager g_pSessionLockManager g_pHyprRenderer; do
+    grep -q "GLOB_DAT.* $symbol " "$temp/relocs" || { echo "Unshared Hyprland symbol $symbol" >&2; exit 1; }
+done
+mv -fT "$temp/plugin.so" "$out"

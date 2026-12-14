@@ -1,0 +1,35 @@
+#!/bin/bash
+set -euo pipefail
+[[ $XDG_RUNTIME_DIR == /run/sandbox ]]
+export WLR_BACKENDS=headless WLR_RENDERER=gles2 WLR_HEADLESS_OUTPUTS=1
+labwc -C /tmp -d >/tmp/parent.log 2>&1 & parent=$!
+for _ in {1..100}; do
+    test -S "$XDG_RUNTIME_DIR/wayland-0" && break
+    kill -0 "$parent" 2>/dev/null || { tail -42 /tmp/parent.log; exit 1; }
+    sleep 0.05
+done
+export WAYLAND_DISPLAY=wayland-0 QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 QT_ACCESSIBILITY=1
+Hyprland -c /src/tests/desktop/hyprland.lua >/tmp/hypr.log 2>&1 & hyp=$!
+for _ in {1..100}; do
+    if test -S "$XDG_RUNTIME_DIR/wayland-1" && test -e "$XDG_RUNTIME_DIR"/hypr/*/.socket.sock; then break; fi
+    kill -0 "$hyp" 2>/dev/null || { tail -30 /tmp/hypr.log; exit 1; }
+    sleep 0.05
+done
+export WAYLAND_DISPLAY=wayland-1
+test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" || { tail -50 /tmp/hypr.log; exit 1; }
+HYPRLAND_INSTANCE_SIGNATURE=$(basename "$XDG_RUNTIME_DIR"/hypr/*)
+export HYPRLAND_INSTANCE_SIGNATURE
+hyprctl -j monitors | jq -c 'map({name,width,height})'
+hyprctl configerrors
+hyprctl dismissnotify -1 >/dev/null
+testkbd &
+sleep .18
+if test -f /usr/lib/omarchy-hyprland-titlebars/titlebars.so; then
+    hyprctl plugin load /usr/lib/omarchy-hyprland-titlebars/titlebars.so
+fi
+plugin=$TEST_LIB/wayland-use-hyprland.so
+sha256sum "$(command -v wayland-use)" "$TEST_LIB/wayland-use-watch" "$plugin"
+hyprctl plugin load "$plugin"
+grep -Fq "$plugin" "/proc/$hyp/maps"
+gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled "<true>"
+"$@"

@@ -1,0 +1,61 @@
+[package]
+name = "wayland-use"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Wayland computer use for AI agents. Automate background windows on Hyprland with JavaScript or TypeScript over MCP or the CLI."
+license.workspace = true
+repository = "https://github.com/OneNoted/wayland-use"
+readme = "README.md"
+default-run = "wayland-use"
+keywords = ["wayland", "hyprland", "automation", "mcp", "computer-use"]
+categories = ["command-line-utilities"]
+include = ["/src/**", "/examples/**", "/Cargo.lock", "/README.md", "/LICENSE", "/NOTICES", "/docs/**"]
+
+[workspace]
+members = ["hyprland", "tests/seat"]
+default-members = ["."]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+
+[dependencies]
+anyhow = "1"
+base64 = "0.23"
+clap = { version = "4", default-features = false, features = ["derive", "std", "help", "usage", "error-context"] }
+libc = "0.2"
+libloading = "0.9"
+memmap2 = "0.9"
+mini-sansio-dbus = "6"
+png = "0.18"
+rquickjs = { version = "0.15", features = ["array-buffer"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"], optional = true }
+cairo-rs = { version = "0.22", default-features = false, optional = true }
+chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc", "zeroize"] }
+getrandom = "0.4"
+rpassword = "7"
+rustix = { version = "1", features = ["event", "net", "fs", "process", "time"] }
+zeroize = "1"
+
+[dev-dependencies]
+tempfile = "3"
+
+[features]
+viewer = ["dep:cairo-rs", "dep:wayland-protocols-wlr"]
+
+[[bin]]
+name = "wayland-use-watch"
+path = "src/watch/main.rs"
+required-features = ["viewer"]
+
+[profile.release]
+lto = "thin"
+strip = "symbols"
+codegen-units = 1

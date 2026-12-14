@@ -1,0 +1,24 @@
+#!/bin/sh
+set -eu
+[ "$(uname -sm)" = 'Linux x86_64' ] || { echo 'TypeScript needs Linux x86_64' >&2; exit 1; }
+command -v bwrap >/dev/null || { echo 'Install bubblewrap for TypeScript' >&2; exit 1; }
+command -v curl >/dev/null || { echo 'Install curl for TypeScript' >&2; exit 1; }
+out=$1
+mkdir -p "$out"
+temp=$(mktemp -d "$out/.ts.XXXXXXXX")
+trap 'rm -rf -- "$temp"' EXIT
+digest=7ecad6f67377e831856367ab062ef394f21506a611405bf8ac0ff039348637d3
+cache=${2:-$temp}
+mkdir -p "$cache"
+archive=$cache/$digest.tgz
+if [ ! -f "$archive" ]; then
+    curl -fsSL --proto '=https' --proto-redir '=https' \
+        https://registry.npmjs.org/@typescript/typescript-linux-x64/-/typescript-linux-x64-7.0.2.tgz \
+        -o "$temp/download"
+    mv "$temp/download" "$archive"
+fi
+printf '%s  %s\n' "$digest" "$archive" | sha256sum -c || { rm -f "$archive"; exit 1; }
+tar -xzf "$archive" -C "$temp"
+"$temp/package/lib/tsc" --version
+cp -R "$temp/package/lib" "$temp/package/LICENSE" "$temp/package/NOTICE.txt" "$out/"
+touch "$out/lib/tsc"

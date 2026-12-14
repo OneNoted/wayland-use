@@ -1,0 +1,105 @@
+#!/bin/sh
+set -eu
+
+usage() {
+    cat <<'HELP'
+./install [--prefix DIR] [--core | --plugin] [--typescript]
+
+  --prefix DIR   Install under DIR (default ~/.local)
+  --core         Install just the runner and MCP server
+  --plugin       Require the Hyprland bridge instead of auto-detection
+  --typescript   Install the optional compiler (needs curl and bubblewrap)
+HELP
+}
+
+prefix=${PREFIX:-}
+mode=auto
+typed=no
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --prefix) prefix=${2:?Missing prefix}; shift ;;
+        --core|--plugin) [ "$mode" = auto ] || { usage >&2; exit 2; }; mode=${1#--} ;;
+        --typescript) typed=yes ;;
+        -h|--help) usage; exit ;;
+        *) usage >&2; exit 2 ;;
+    esac
+    shift
+done
+: "${prefix:=${HOME:?Set HOME or use --prefix}/.local}"
+case "$prefix" in /*) ;; *) echo 'Use an absolute prefix' >&2; exit 2 ;; esac
+[ "$(uname -s)" = Linux ] || { echo 'Wayland Use requires Linux' >&2; exit 1; }
+cd "$(dirname "$0")"
+
+plugin=no
+viewer=no
+if [ "$mode" != core ]; then
+    if tools/plugin --check >/dev/null 2>&1; then
+        plugin=yes
+    elif [ "$mode" = plugin ]; then
+        tools/plugin --check
+    else
+        echo 'Skipping the Hyprland bridge. Run ./install --plugin to check dependencies.' >&2
+    fi
+fi
+
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+if [ -f prebuilt/wayland-use ]; then
+    [ "$(uname -m)" = x86_64 ] || { echo 'Use the source release for this CPU' >&2; exit 1; }
+    src=prebuilt
+    "$src/wayland-use" --version >/dev/null || {
+        echo 'Choose the archive for your libc (glibc 2.28+ or musl) or use the source release' >&2
+        exit 1
+    }
+    if [ "$mode" != core ]; then
+        if "$src/wayland-use-watch" --help >/dev/null 2>&1; then
+            viewer=yes
+        else
+            echo 'Skipping the viewer. Install Cairo and rerun ./install to include it.' >&2
+        fi
+    fi
+else
+    command -v cargo >/dev/null || { echo 'Use the binary archive or install Rust 1.100+ and a C compiler' >&2; exit 1; }
+    root=${CARGO_TARGET_DIR:-target}
+    src=$root/release
+    set -- -p wayland-use
+    if [ "$mode" != core ] && "${PKG_CONFIG:-pkg-config}" --exists cairo 2>/dev/null; then
+        set -- "$@" --features viewer
+        viewer=yes
+    elif [ "$mode" != core ]; then
+        echo 'Skipping the viewer. Install Cairo development files to include it.' >&2
+    fi
+    if [ "$plugin" = yes ]; then set -- "$@" -p wayland-use-hyprland; fi
+    cargo build --locked --release --target-dir "$root" "$@"
+fi
+
+if [ "$plugin" = yes ]; then tools/plugin "$src/libwayland_use_hyprland.a" "$work/plugin.so"; fi
+if [ "$typed" = yes ]; then tools/typescript "$work/typescript"; fi
+dest=${DESTDIR:-}$prefix
+lib=$dest/lib/wayland-use
+licenses=$dest/share/licenses/wayland-use
+
+put() {
+    file=$3
+    mkdir -p "$(dirname "$file")"
+    temp=$(mktemp "$file.XXXXXX")
+    install -m "$1" "$2" "$temp"
+    mv -fT "$temp" "$file"
+}
+
+put 644 LICENSE "$licenses/LICENSE"
+put 644 NOTICES "$licenses/NOTICES"
+if [ -f prebuilt/COPYRIGHT-library.html ]; then
+    put 644 prebuilt/COPYRIGHT-library.html "$licenses/COPYRIGHT-library.html"
+fi
+if [ "$viewer" = yes ]; then put 755 "$src/wayland-use-watch" "$lib/wayland-use-watch"; fi
+if [ "$plugin" = yes ]; then put 755 "$work/plugin.so" "$lib/wayland-use-hyprland.so"; fi
+if [ "$typed" = yes ]; then
+    for type in "$work"/typescript/lib/*.d.ts; do put 644 "$type" "$lib/typescript/lib/${type##*/}"; done
+    put 644 "$work/typescript/LICENSE" "$licenses/typescript"
+    put 644 "$work/typescript/NOTICE.txt" "$licenses/typescript-notice"
+    put 755 "$work/typescript/lib/tsc" "$lib/typescript/lib/tsc"
+fi
+put 755 "$src/wayland-use" "$dest/bin/wayland-use"
+printf 'Installed %s\n' "$dest/bin/wayland-use"
+if [ "$plugin" = yes ]; then printf 'Built %s (not loaded)\n' "$lib/wayland-use-hyprland.so"; fi

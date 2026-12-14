@@ -1,0 +1,42 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/../build/dist"
+sha256sum -c SHA256SUMS
+stage=$(mktemp -d)
+trap 'rm -rf -- "$stage"' EXIT
+
+check() {
+    local package=$1 image
+    shift
+    mkdir "$stage/$package"
+    tar -xzf "$(awk -v suffix="-${package}[.]tar[.]gz$" '$2 ~ suffix {print $2}' SHA256SUMS)" \
+        -C "$stage/$package" --strip-components=1
+    for image; do
+        podman run --rm -i --read-only --network none --user 1000:1000 \
+            --tmpfs /tmp:rw,exec,nosuid,nodev -e HOME=/tmp/user -v "$stage/$package:/release:ro" \
+            --workdir /release "$image" /bin/sh -eu <<'CHECK'
+grep '^PRETTY_NAME=' /etc/os-release
+mkdir "$HOME"
+./install
+./install
+cd "$HOME"
+cli=$HOME/.local/bin/wayland-use
+"$cli" --version
+"$cli" doctor
+test ! -f .local/lib/wayland-use/wayland-use-hyprland.so
+test -s .local/share/licenses/wayland-use/LICENSE
+test -s .local/share/licenses/wayland-use/NOTICES
+echo 'let n=0; for(let i=0;i<100;i++) n++; return [n,desktop.windows()]' | "$cli" run | grep -F '"result":[100,[]]'
+echo 'test fixture' | "$cli" secret --keys keys --app fake --field Private test.wu
+test -s keys/test.key
+test -s test.wu
+/release/install --core --prefix "$HOME/path with space"
+test ! -d "$HOME/path with space/lib/wayland-use"
+"$HOME/path with space/bin/wayland-use" --version
+CHECK
+    done
+}
+
+check linux-x86_64 docker.io/library/debian:buster-slim docker.io/library/debian:bookworm-slim \
+    docker.io/library/ubuntu:24.04 registry.fedoraproject.org/fedora-minimal:44
+check linux-x86_64-musl docker.io/library/alpine:3.23

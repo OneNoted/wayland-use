@@ -1,0 +1,36 @@
+#!/bin/bash
+# Keep all input, the plugin and D-Bus in a private, disposable Wayland session.
+set -euo pipefail
+ulimit -c 0
+root=$(realpath "$(dirname "$0")/../..")
+lab=$(mktemp -d)
+trap 'rm -rf -- "$lab"' EXIT
+mkdir -p "$lab/deps" "$lab/artifacts"
+if [[ -v TEST_DEPS ]]; then
+    cp -a "$TEST_DEPS/." "$lab/deps"
+fi
+render=$(find /dev/dri -name 'renderD*' | sort | head -1)
+test -c "$render"
+runtime=(--setenv TEST_LIB /src/build)
+if [[ -v TEST_PREFIX ]]; then
+    runtime=(--ro-bind "$TEST_PREFIX/bin/wayland-use" /installed/bin/wayland-use
+             --ro-bind "$TEST_PREFIX/lib/wayland-use" /installed/lib/wayland-use
+             --setenv TEST_LIB /installed/lib/wayland-use)
+fi
+timeout --kill-after=3 90 bwrap --unshare-all --die-with-parent --new-session --clearenv \
+    --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib /lib64 --symlink usr/bin /bin --symlink usr/bin /sbin \
+    --proc /proc --dev /dev --dev-bind "$render" "$render" --ro-bind /sys /sys \
+    --tmpfs /tmp --tmpfs /run --dir /home/test --ro-bind "$root" /src --chdir /tmp \
+    --ro-bind "$lab/deps" /deps --bind "$lab/artifacts" /out \
+    --ro-bind /etc/fonts /etc/fonts --ro-bind /etc/ld.so.cache /etc/ld.so.cache --ro-bind /etc/os-release /etc/os-release \
+    --ro-bind /etc/dbus-1 /etc/dbus-1 --ro-bind /etc/passwd /etc/passwd --ro-bind /etc/group /etc/group \
+    --ro-bind-try /etc/xdg /etc/xdg --setenv XDG_RUNTIME_DIR /run/sandbox --setenv HOME /home/test --setenv LANG C.UTF-8 \
+    "${runtime[@]}" --setenv PATH /installed/bin:/src/build:/deps/bin:/usr/bin --setenv LD_LIBRARY_PATH /deps/lib \
+    --setenv HYPRLAND_NO_SD_VARS 1 --setenv HYPRLAND_NO_SD_NOTIFY 1 --setenv HYPRLAND_NO_SD_TARGET 1 --setenv HYPRLAND_NO_CRASHREPORTER 1 \
+    --setenv XDG_SESSION_TYPE wayland --setenv XDG_CURRENT_DESKTOP Hyprland --setenv SHELL /bin/bash \
+    --setenv WLR_RENDER_DRM_DEVICE "$render" \
+    -- /bin/bash -c 'mkdir -m 700 /run/sandbox; mkdir -p /etc; dbus-uuidgen --ensure=/etc/machine-id; exec dbus-run-session -- /src/tests/desktop/session "$@"' sandbox "$@"
+if [[ -v TEST_OUTPUT ]]; then
+    mkdir -p "$TEST_OUTPUT"
+    cp -a "$lab/artifacts/." "$TEST_OUTPUT"
+fi

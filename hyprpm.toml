@@ -1,0 +1,9 @@
+[repository]
+name = "wayland-use"
+authors = ["Jonatan Jonasson"]
+
+[wayland-use]
+description = "Background input for native Wayland windows"
+authors = ["Jonatan Jonasson"]
+output = "build/wayland-use-hyprland.so"
+build = ["make plugin"]
