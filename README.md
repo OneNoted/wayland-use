@@ -1,6 +1,6 @@
 # Wayland Use
 
-Give an AI agent a window on your Hyprland desktop. Keep working in yours.
+Finally give your agent access to use your Hyprland/Wayland desktop computer at blazingly fast speeds with unlimited parallelism without them stealing your cursor and interrupting your work. 
 
 An agent can edit a spreadsheet on another workspace while you type in
 Neovim. Wayland Use runs JavaScript or TypeScript in your existing Wayland
